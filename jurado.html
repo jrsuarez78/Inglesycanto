@@ -99,9 +99,18 @@
   </div>
 
   <section class="card">
-    <h2>📝 Letra (para calificar la dicción)</h2>
+    <h2>📝 Letra (para calificar la pronunciación)</h2>
     <p class="mut" style="margin:0 0 8px">Se usa la letra guardada del video activo. Usa audífonos: así el micrófono solo capta tu voz y no la música.</p>
-    <textarea id="letra" placeholder="Pega aquí la letra en inglés…"></textarea>
+    <textarea id="letra" placeholder="Pega aquí la letra de la canción…"></textarea>
+    <div class="actions">
+      <label for="idioma" style="font-weight:600">Idioma de la canción</label>
+      <select id="idioma" style="padding:8px 12px;border:1px solid var(--bd);border-radius:999px;background:var(--bg);color:var(--fg);font:inherit">
+        <option value="auto">Automático (según la letra)</option>
+        <option value="en-US">Inglés</option><option value="es-ES">Español</option><option value="pt-BR">Portugués</option>
+        <option value="fr-FR">Francés</option><option value="it-IT">Italiano</option><option value="de-DE">Alemán</option>
+      </select>
+      <span class="mut" id="idiomaDet"></span>
+    </div>
     <div class="actions">
       <label class="go sec">📁 Analizar una grabación que ya tengo<input type="file" id="archivo" accept="audio/*,video/*" class="hide"></label>
       <span class="mut" id="estado" role="status"></span>
@@ -149,7 +158,29 @@ const media = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
 const mediana = a => { const b = [...a].sort((x, y) => x - y); return b.length ? b[b.length >> 1] : 0; };
 const desv = a => { const u = media(a); return Math.sqrt(media(a.map(v => (v - u) ** 2))); };
 const suave = (a, w) => a.map((_, i) => media(a.slice(Math.max(0, i - w), Math.min(a.length, i + w + 1))));
-const norm = t => (String(t).toLowerCase().replace(/[’‘]/g, "'").match(/[a-z']+/g) || []).map(w => w.replace(/^'+|'+$/g, "")).filter(Boolean);
+const norm = t => (String(t).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[’‘]/g, "'").match(/[\p{L}']+/gu) || []).map(w => w.replace(/^'+|'+$/g, "")).filter(Boolean);
+// Idioma de la canción: se detecta por las palabras más frecuentes de la letra.
+const IDIOMAS = { "en-US": "inglés", "es-ES": "español", "pt-BR": "portugués", "fr-FR": "francés", "it-IT": "italiano", "de-DE": "alemán" };
+const VACIAS = {
+  "en-US": "the and you i to it in is of that my me we your on for be with but not are was this have what all love oh",
+  "es-ES": "que de el la los las y te mi tu yo es un una por con para se lo al del su mas pero como si ya esta estoy eres muy cuando porque amor",
+  "pt-BR": "que de o a os as e te meu minha voce eu e um uma por com para se do da nao mas como ja esta sou muito quando porque amor",
+  "fr-FR": "le la les et je tu il elle de des un une que qui pas ne mon ma moi toi est dans pour sur avec mais amour",
+  "it-IT": "il la le e che di un una io tu non mi ti per con ma sono come sei amore questo quando cosa",
+  "de-DE": "der die das und ich du nicht ist ein eine mit mich dich mein dein wir sie zu auf es liebe"
+};
+const SETS = Object.fromEntries(Object.entries(VACIAS).map(([k, t]) => [k, new Set(t.split(" "))]));
+function detectarIdioma(letra) {
+  const W = norm(letra); if (W.length < 15) return null;
+  let mejor = null, max = 0;
+  for (const [k, set] of Object.entries(SETS)) { const n = W.filter(w => set.has(w)).length; if (n > max) { max = n; mejor = k; } }
+  return max >= 3 ? mejor : null;
+}
+const idiomaActual = () => { const sel = $("idioma").value; return sel !== "auto" ? sel : (detectarIdioma($("letra").value) || "en-US"); };
+function pintarIdioma() {
+  const sel = $("idioma").value, det = detectarIdioma($("letra").value);
+  $("idiomaDet").textContent = sel !== "auto" ? "" : det ? "Detectado: " + IDIOMAS[det] : "No pude detectarlo; uso inglés.";
+}
 const color = s => s >= 80 ? "var(--ok)" : s >= 60 ? "var(--mid)" : "var(--bad)";
 
 const v = rd(KEY, null);
@@ -157,7 +188,10 @@ $("activo").innerHTML = v
   ? `<iframe src="https://www.youtube.com/embed/${esc(v.id)}?enablejsapi=1&rel=0" allowfullscreen title="Video activo"></iframe><p style="margin:10px 0 0"><b>${esc(v.titulo)}</b></p>`
   : `<div class="empty"><div style="font-size:2.4rem">🎶</div>No hay video activo.<br><a class="go" href="./" style="margin-top:10px">Escoger canción en el dashboard</a></div>`;
 $("letra").value = v ? (rd(LKEY, {})[v.id] || "") : "";
-$("letra").addEventListener("input", () => { if (!v) return; const l = rd(LKEY, {}); l[v.id] = $("letra").value; wr(LKEY, l); });
+$("idioma").value = rd("videoscurso.jurado.idioma", "auto");
+$("idioma").onchange = () => { wr("videoscurso.jurado.idioma", $("idioma").value); pintarIdioma(); };
+pintarIdioma();
+$("letra").addEventListener("input", () => { pintarIdioma(); if (!v) return; const l = rd(LKEY, {}); l[v.id] = $("letra").value; wr(LKEY, l); });
 function yt(func) { const fr = document.querySelector("#activo iframe"); try { fr && fr.contentWindow.postMessage(JSON.stringify({ event: "command", func, args: "" }), "https://www.youtube.com"); } catch {} }
 
 // ---- Detector de tono (autocorrelación normalizada, método McLeod) ----
@@ -207,7 +241,8 @@ async function rastrear(blob) {
 }
 
 // ---- Los 10 análisis del jurado (cada cuadro = 20 ms) ----
-function evaluar(fr, letra, oido) {
+function evaluar(fr, letra, oido, lang) {
+  const nomPron = "Pronunciación en " + IDIOMAS[lang];
   const m = fr.map(f => f.f ? 69 + 12 * Math.log2(f.f / 440) : null);
   for (let i = 1; i < m.length - 1; i++) if (m[i] != null && m[i - 1] != null && m[i + 1] != null && Math.abs(m[i] - m[i - 1]) > 10 && Math.abs(m[i] - m[i + 1]) > 10) m[i] = null;
   const voz = m.map((x, i) => x != null ? i : -1).filter(i => i >= 0);
@@ -263,9 +298,9 @@ function evaluar(fr, letra, oido) {
     const hit = new Set(); let a = -1, b = -1;
     for (let i = L.length, j = Hh.length; i > 0 && j > 0;) { if (L[i - 1] === Hh[j - 1]) { hit.add(i - 1); if (b < 0) b = i - 1; a = i - 1; i--; j--; } else if (D[i - 1][j] >= D[i][j - 1]) i--; else j--; }
     if (hit.size) { const span = b - a + 1; for (let k = a; k <= b; k++) if (!hit.has(k)) malas.push(L[k]); malas = [...new Set(malas)];
-      R.push({ k: "Dicción y pronunciación en inglés", s: clamp(hit.size / span * 100), d: `Se entendieron ${hit.size} de ${span} palabras de la parte que cantaste.${malas.length ? " Revisa: " + malas.slice(0, 8).join(", ") + "." : ""}` }); }
-    else R.push({ k: "Dicción y pronunciación en inglés", s: null, d: "No reconocí palabras de la letra. Revisa que la letra sea de esta canción." });
-  } else R.push({ k: "Dicción y pronunciación en inglés", s: null, d: letra.trim() ? "Canta con «Empezar a cantar» (Chrome o Edge) para medirla." : "Pega la letra para medirla." });
+      R.push({ k: nomPron, s: clamp(hit.size / span * 100), d: `Se entendieron ${hit.size} de ${span} palabras de la parte que cantaste.${malas.length ? " Revisa: " + malas.slice(0, 8).join(", ") + "." : ""}` }); }
+    else R.push({ k: nomPron, s: null, d: "No reconocí palabras de la letra. Revisa que la letra sea de esta canción." });
+  } else R.push({ k: nomPron, s: null, d: letra.trim() ? "Canta con «Empezar a cantar» (Chrome o Edge) para medirla." : "Pega la letra para medirla." });
   const val = R.filter(r => r.s != null), prom = Math.round(media(val.map(r => r.s)));
   return { R, prom, n: val.length, m, lo, hi, dur: fr.length * 0.02, malas };
 }
@@ -302,11 +337,11 @@ async function empezar() {
   const AC = window.AudioContext || window.webkitAudioContext; ac = new AC();
   const an = ac.createAnalyser(); an.fftSize = ac.sampleRate > 50000 ? 4096 : 2048; ac.createMediaStreamSource(stream).connect(an); medidor(an, ac.sampleRate);
   if (SRec) {
-    rec = new SRec(); rec.lang = "en-US"; rec.continuous = true; rec.interimResults = true;
+    rec = new SRec(); rec.lang = idiomaActual(); rec.continuous = true; rec.interimResults = true;
     rec.onresult = e => { let inter = ""; for (let i = e.resultIndex; i < e.results.length; i++) { const r = e.results[i]; if (r.isFinal) oido += " " + r[0].transcript; else inter += r[0].transcript; } $("vivo").textContent = "🎧 …" + (oido + " " + inter).slice(-200); };
     rec.onend = () => { if (cantando) { try { rec.start(); } catch {} } };
     try { rec.start(); } catch {}
-  } else $("vivo").textContent = "Tu navegador no reconoce voz: la dicción no se calificará (usa Chrome o Edge).";
+  } else $("vivo").textContent = "Tu navegador no reconoce voz: la pronunciación no se calificará (usa Chrome o Edge).";
   cantando = true; t0 = Date.now(); yt("playVideo");
   $("bCantar").textContent = "⏹ Terminar y calificar";
   tick = setInterval(() => { const s = Math.floor((Date.now() - t0) / 1000); $("timer").textContent = "● " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }, 500);
@@ -328,7 +363,7 @@ $("archivo").onchange = async e => { const f = e.target.files[0]; if (f) await c
 async function calificar(blob, texto) {
   $("estado").textContent = "Abriendo la grabación…";
   let r;
-  try { r = evaluar(await rastrear(blob), $("letra").value, texto); }
+  try { r = evaluar(await rastrear(blob), $("letra").value, texto, idiomaActual()); }
   catch (e) { $("estado").textContent = e && e.message === "corta" ? "La grabación es demasiado corta." : "No pude leer ese audio. Prueba con mp3, m4a o wav."; return; }
   if (!r) { $("estado").textContent = "No encontré suficiente voz cantada. Acércate al micrófono y canta más fuerte."; return; }
   const t = { id: Date.now(), videoId: v ? v.id : "", titulo: v ? v.titulo : "Grabación", fecha: new Date().toISOString(), prom: r.prom, R: r.R.map(x => ({ k: x.k, s: x.s })) };
@@ -349,8 +384,7 @@ function mostrar(r, t, prev, blob) {
   $("verd").textContent = r.prom >= 88 ? "Nivel profesional" : r.prom >= 75 ? "Muy buen nivel, detalles por pulir" : r.prom >= 60 ? "Buena base: hay que trabajar la técnica" : "En formación: enfócate en afinación y aire";
   if (prev) { const d = r.prom - prev.prom; $("cmp").textContent = d >= 2 ? `✅ ¡Mejoraste ${d} puntos frente a tu toma anterior (${prev.prom}%)!` : d <= -2 ? `⚠️ Bajaste ${-d} puntos frente a tu toma anterior (${prev.prom}%).` : `➖ Igual que tu toma anterior (${prev.prom}%).`; }
   else $("cmp").textContent = "Primera toma con esta canción. Vuelve a cantarla para ver si mejoras.";
-  const ant = prev ? Object.fromEntries(prev.R.map(x => [x.k, x.s])) : {};
-  $("filas").innerHTML = r.R.map(x => { const p = ant[x.k], dd = x.s != null && p != null ? x.s - p : null;
+  $("filas").innerHTML = r.R.map((x, i) => { const p = prev && prev.R[i] ? prev.R[i].s : null, dd = x.s != null && p != null ? x.s - p : null;
     return `<div class="mrow"><h3>${esc(x.k)}</h3><span class="sc">${x.s == null ? "—" : x.s + " %"}${dd ? ` <small style="color:${dd > 0 ? "var(--ok)" : "var(--bad)"}">${dd > 0 ? "▲" : "▼"}${Math.abs(dd)}</small>` : ""}</span><div class="mt"><i style="width:${x.s || 0}%;background:${x.s == null ? "transparent" : color(x.s)}"></i></div><div class="d">${esc(x.d)}</div></div>`; }).join("");
   $("nota-pie").textContent = `Promedio de ${r.n} de 10 análisis · ${r.dur.toFixed(0)} s analizados. Son medidas automáticas y orientativas; sin la melodía original, la afinación mide qué tan centrada está cada nota en su semitono.`;
   if (blob) { const a = $("oir"); a.src = URL.createObjectURL(blob); a.classList.remove("hide"); }
@@ -378,7 +412,7 @@ const obs = new ResizeObserver(dibujar); obs.observe(cv);
 
 $("copiar").onclick = async () => {
   if (!ultimoR) return; const { r, t } = ultimoR;
-  const txt = `Resultado del jurado – ${t.titulo} (${fecha(t.fecha)})\nPromedio: ${r.prom}%\n` + r.R.map(x => `- ${x.k}: ${x.s == null ? "sin medir" : x.s + "%"} — ${x.d}`).join("\n") + `\n\nProfesor: analiza estos resultados de mi canto, dime qué hice bien, las dos cosas más importantes a corregir, tres ejercicios para la próxima toma y cómo pronunciar las palabras que no se entendieron.`;
+  const txt = `Resultado del jurado – ${t.titulo} (${fecha(t.fecha)})\nPromedio: ${r.prom}%\n` + r.R.map(x => `- ${x.k}: ${x.s == null ? "sin medir" : x.s + "%"} — ${x.d}`).join("\n") + `\n\nProfesor: analiza estos resultados de mi canto, dime qué hice bien, las dos cosas más importantes a corregir, tres ejercicios para la próxima toma y cómo pronunciar en ${IDIOMAS[idiomaActual()]} las palabras que no se entendieron.`;
   try { await navigator.clipboard.writeText(txt); $("copiado").textContent = "Copiado. Pégalo en tu proyecto de Claude o en «Hablar con el profesor»."; }
   catch { $("copiado").textContent = "No pude copiar automáticamente."; }
 };
