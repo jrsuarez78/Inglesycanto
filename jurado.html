@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="es" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Karaoke con jurado</title>
+<style>
+  :root {
+    --bg:#fff8f0; --card:#ffffff; --fg:#2b2140; --mut:#7a6f8c; --bd:#eadfd2;
+    --p1:#ff6b6b; --p2:#ffa94d; --p3:#845ef7; --hov:#f6efff; --sh:0 6px 20px rgba(80,40,120,.10);
+    --ok:#2f9e44; --mid:#e67700; --bad:#e03131;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#17121f; --card:#221b30; --fg:#f4eefc; --mut:#a99cc0; --bd:#352b49; --hov:#2d2342; --sh:0 6px 20px rgba(0,0,0,.4); --ok:#69db7c; --mid:#ffc078; --bad:#ff8787; }
+  }
+  * { box-sizing:border-box; min-width:0; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 "Segoe UI",system-ui,sans-serif; }
+  .wrap { max-width:1000px; margin:0 auto; padding:0 16px 40px; }
+  header.hero { padding:28px 16px 44px; color:#fff; background:linear-gradient(135deg,var(--p3),var(--p1) 60%,var(--p2)); border-radius:0 0 32px 32px; text-align:center; }
+  .hero h1 { margin:6px 0 4px; font-size:clamp(1.5rem,4.5vw,2.3rem); }
+  .hero p { margin:0 auto; opacity:.92; max-width:640px; }
+  .back { color:#fff; text-decoration:none; display:inline-block; background:rgba(255,255,255,.2); padding:6px 14px; border-radius:999px; font-size:.9rem; }
+  .card { background:var(--card); border:1px solid var(--bd); border-radius:20px; padding:18px; box-shadow:var(--sh); margin-top:18px; }
+  .card h2 { margin:0 0 10px; font-size:1.1rem; }
+  .mut { color:var(--mut); font-size:.9rem; }
+  .grid { display:grid; grid-template-columns:1.5fr 1fr; gap:18px; }
+  @media (max-width:760px) { .grid { grid-template-columns:1fr; } }
+  .player iframe { width:100%; aspect-ratio:16/9; border:0; border-radius:14px; display:block; }
+  .empty { text-align:center; color:var(--mut); padding:36px 8px; }
+  .actions { display:flex; gap:10px; flex-wrap:wrap; margin-top:12px; align-items:center; }
+  button.go, a.go, label.go { border:0; background:linear-gradient(135deg,var(--p3),var(--p1)); color:#fff; padding:10px 18px; border-radius:999px; cursor:pointer; font:inherit; font-size:.95rem; text-decoration:none; display:inline-block; }
+  .go.sec { background:var(--card) !important; color:var(--fg) !important; border:1px solid var(--bd) !important; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  a:focus-visible, button:focus-visible, label.go:focus-within { outline:3px solid var(--p3); outline-offset:2px; }
+  textarea { width:100%; min-height:110px; resize:vertical; padding:12px; border:1px solid var(--bd); border-radius:12px; background:var(--bg); color:var(--fg); font:inherit; }
+  /* Medidor en vivo */
+  .meter { text-align:center; }
+  .meter .nota { font-size:3rem; font-weight:700; line-height:1.1; color:var(--p3); min-height:1.1em; }
+  .gauge { position:relative; height:40px; margin:12px 0 4px; border-radius:999px; background:linear-gradient(90deg,var(--bad),var(--mid) 30%,var(--ok) 45%,var(--ok) 55%,var(--mid) 70%,var(--bad)); opacity:.85; }
+  .gauge i { position:absolute; top:-6px; bottom:-6px; width:4px; left:50%; margin-left:-2px; background:var(--fg); border-radius:2px; transition:left .08s linear; }
+  .gauge-l { display:flex; justify-content:space-between; font-size:.8rem; color:var(--mut); }
+  .vu { height:10px; border-radius:99px; background:var(--hov); overflow:hidden; margin-top:12px; }
+  .vu i { display:block; height:100%; width:0; background:linear-gradient(90deg,var(--p3),var(--p1)); }
+  #vivo { min-height:1.5em; font-size:.92rem; color:var(--mut); margin-top:10px; overflow-wrap:anywhere; }
+  /* Resultados */
+  .res { display:grid; grid-template-columns:220px minmax(0,1fr); gap:24px; align-items:start; }
+  @media (max-width:700px) { .res { grid-template-columns:1fr; } }
+  .ring { position:relative; width:200px; height:200px; margin:0 auto; }
+  .ring svg { width:100%; height:100%; transform:rotate(-90deg); }
+  .ring b { position:absolute; inset:0; display:grid; place-items:center; font-size:3.2rem; }
+  .ring small { position:absolute; left:0; right:0; bottom:44px; text-align:center; color:var(--mut); font-size:.85rem; }
+  .verd { text-align:center; font-weight:700; margin:8px 0 2px; }
+  .cmp { text-align:center; font-size:.92rem; margin:0; }
+  .mrow { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 12px; padding:9px 0; border-bottom:1px solid var(--bd); }
+  .mrow h3 { margin:0; font-size:1rem; }
+  .mrow .sc { font-weight:700; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .mrow .d { grid-column:1/-1; font-size:.86rem; color:var(--mut); }
+  .mt { grid-column:1/-1; height:8px; background:var(--hov); border-radius:4px; overflow:hidden; }
+  .mt i { display:block; height:100%; border-radius:4px; }
+  .fig { position:relative; height:280px; margin-top:8px; }
+  .fig canvas { position:absolute; inset:0; width:100%; height:100%; }
+  .bars { display:flex; align-items:flex-end; gap:6px; height:90px; margin:24px 0 8px; }
+  .bar { flex:1; max-width:44px; background:linear-gradient(180deg,var(--p3),var(--p1)); border-radius:6px 6px 0 0; position:relative; min-height:14px; }
+  .bar span { position:absolute; top:-18px; left:0; right:0; text-align:center; font-size:.72rem; color:var(--mut); }
+  .hrow { display:flex; gap:12px; align-items:center; padding:8px 0; flex-wrap:wrap; }
+  .hrow + .hrow { border-top:1px solid var(--bd); }
+  .hrow .t { flex:1; min-width:140px; } .hrow .t span { display:block; color:var(--mut); font-size:.82rem; }
+  .hide { display:none !important; }
+  @media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
+</style>
+</head>
+<body>
+<header class="hero">
+  <a class="back" href="./">← Volver al dashboard</a>
+  <h1>🎼 Karaoke con jurado</h1>
+  <p>Canta con el karaoke activo y un jurado automático califica tu canto de 1 a 100 % en 10 aspectos que revisaría un músico profesional, más tu promedio general.</p>
+</header>
+
+<div class="wrap">
+  <div class="grid">
+    <section class="card player">
+      <h2>🎤 Video activo</h2>
+      <div id="activo"></div>
+    </section>
+    <section class="card meter">
+      <h2>🎯 Afinación en vivo</h2>
+      <div class="nota" id="nota">—</div>
+      <div class="mut" id="cents">Empieza a cantar para ver tu nota</div>
+      <div class="gauge" aria-hidden="true"><i id="aguja"></i></div>
+      <div class="gauge-l"><span>Bajo ♭</span><span>Afinado</span><span>Alto ♯</span></div>
+      <div class="vu" aria-hidden="true"><i id="vu"></i></div>
+      <div class="actions" style="justify-content:center">
+        <button class="go" id="bCantar">🎤 Empezar a cantar</button>
+        <span class="mut" id="timer"></span>
+      </div>
+      <p id="vivo" aria-live="polite"></p>
+    </section>
+  </div>
+
+  <section class="card">
+    <h2>📝 Letra (para calificar la dicción)</h2>
+    <p class="mut" style="margin:0 0 8px">Se usa la letra guardada del video activo. Usa audífonos: así el micrófono solo capta tu voz y no la música.</p>
+    <textarea id="letra" placeholder="Pega aquí la letra en inglés…"></textarea>
+    <div class="actions">
+      <label class="go sec">📁 Analizar una grabación que ya tengo<input type="file" id="archivo" accept="audio/*,video/*" class="hide"></label>
+      <span class="mut" id="estado" role="status"></span>
+    </div>
+  </section>
+
+  <section class="card hide" id="resultados">
+    <h2 id="rtit">Resultado del jurado</h2>
+    <div class="res">
+      <div>
+        <div class="ring"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" fill="none" stroke="var(--hov)" stroke-width="12"/><circle id="arc" cx="60" cy="60" r="52" fill="none" stroke="var(--p3)" stroke-width="12" stroke-linecap="round" stroke-dasharray="0 327"/></svg><b id="prom">0%</b><small>promedio</small></div>
+        <p class="verd" id="verd"></p>
+        <p class="cmp" id="cmp"></p>
+        <audio id="oir" controls class="hide" style="width:100%;margin-top:10px"></audio>
+        <div class="actions" style="justify-content:center"><button class="go sec" id="copiar">📋 Copiar resultados para el profesor</button></div>
+        <p class="mut" id="copiado" style="text-align:center"></p>
+      </div>
+      <div id="filas"></div>
+    </div>
+    <h3 style="margin:22px 0 0;font-size:1rem">Tu afinación en el tiempo</h3>
+    <p class="mut" style="margin:2px 0 0">Cada punto es la nota que cantaste; las líneas son los semitonos. Puntos planos y pegados a una línea = nota afinada y estable.</p>
+    <div class="fig"><canvas id="cv"></canvas></div>
+    <p class="mut" id="nota-pie"></p>
+  </section>
+
+  <section class="card">
+    <h2>🏆 Tus tomas con el jurado</h2>
+    <div id="hist"></div>
+  </section>
+</div>
+
+<script>
+{
+// Usa el mismo "video activo" y las mismas letras que el resto del dashboard (skill videoscurso).
+const KEY = "videoscurso.activo", LKEY = "videoscurso.letras", JKEY = "videoscurso.jurado";
+const $ = id => document.getElementById(id);
+const rd = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const wr = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+const fecha = iso => new Date(iso).toLocaleString("es", { dateStyle: "short", timeStyle: "short" });
+const NOMBRES = ["Do","Do#","Re","Re#","Mi","Fa","Fa#","Sol","Sol#","La","La#","Si"];
+const nombreNota = m => { const r = Math.round(m); return NOMBRES[((r % 12) + 12) % 12] + (Math.floor(r / 12) - 1); };
+const clamp = v => Math.max(1, Math.min(100, Math.round(v)));
+const media = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
+const mediana = a => { const b = [...a].sort((x, y) => x - y); return b.length ? b[b.length >> 1] : 0; };
+const desv = a => { const u = media(a); return Math.sqrt(media(a.map(v => (v - u) ** 2))); };
+const suave = (a, w) => a.map((_, i) => media(a.slice(Math.max(0, i - w), Math.min(a.length, i + w + 1))));
+const norm = t => (String(t).toLowerCase().replace(/[’‘]/g, "'").match(/[a-z']+/g) || []).map(w => w.replace(/^'+|'+$/g, "")).filter(Boolean);
+const color = s => s >= 80 ? "var(--ok)" : s >= 60 ? "var(--mid)" : "var(--bad)";
+
+const v = rd(KEY, null);
+$("activo").innerHTML = v
+  ? `<iframe src="https://www.youtube.com/embed/${esc(v.id)}?enablejsapi=1&rel=0" allowfullscreen title="Video activo"></iframe><p style="margin:10px 0 0"><b>${esc(v.titulo)}</b></p>`
+  : `<div class="empty"><div style="font-size:2.4rem">🎶</div>No hay video activo.<br><a class="go" href="./" style="margin-top:10px">Escoger canción en el dashboard</a></div>`;
+$("letra").value = v ? (rd(LKEY, {})[v.id] || "") : "";
+$("letra").addEventListener("input", () => { if (!v) return; const l = rd(LKEY, {}); l[v.id] = $("letra").value; wr(LKEY, l); });
+function yt(func) { const fr = document.querySelector("#activo iframe"); try { fr && fr.contentWindow.postMessage(JSON.stringify({ event: "command", func, args: "" }), "https://www.youtube.com"); } catch {} }
+
+// ---- Detector de tono (autocorrelación normalizada, método McLeod) ----
+function tono(x, s, W, sr, vals) {
+  const minL = Math.floor(sr / 1000), maxL = Math.ceil(sr / 70);
+  let e1 = 0; for (let i = 0; i < W; i++) e1 += x[s + i] * x[s + i];
+  let e2 = e1;
+  for (let t = 1; t <= maxL + 1; t++) {
+    const a0 = x[s + t - 1], a1 = x[s + t - 1 + W]; e2 += a1 * a1 - a0 * a0;
+    let a = 0; for (let i = 0; i < W; i++) a += x[s + i] * x[s + i + t];
+    vals[t] = 2 * a / (e1 + e2 + 1e-12);
+  }
+  let neg = false, lm = -1, lt = 0; const pk = [];
+  for (let t = 1; t <= maxL; t++) {
+    const q = vals[t]; if (!neg) { if (q < 0) neg = true; continue; }
+    if (q > 0) { if (q > lm) { lm = q; lt = t; } } else if (lm > 0) { pk.push([lt, lm]); lm = -1; }
+  }
+  if (lm > 0) pk.push([lt, lm]);
+  if (!pk.length) return null;
+  const mx = Math.max(...pk.map(p => p[1])), p = pk.find(q => q[1] >= 0.9 * mx && q[0] >= minL); if (!p) return null;
+  const t = p[0], A = vals[t - 1], B = vals[t], C = vals[t + 1], den = A - 2 * B + C, dl = den ? (A - C) / (2 * den) : 0;
+  const f = sr / (t + (Math.abs(dl) < 1 ? dl : 0));
+  return B >= 0.8 && f >= 70 && f <= 1000 ? { f, c: B } : null;
+}
+
+const pausa = () => new Promise(r => setTimeout(r, 0));
+async function rastrear(blob) {
+  const AC = window.AudioContext || window.webkitAudioContext, ac = new AC();
+  const audio = await ac.decodeAudioData(await blob.arrayBuffer()); if (ac.close) ac.close();
+  const SR = 16000, dur = Math.min(audio.duration, 420);
+  const off = new OfflineAudioContext(1, Math.ceil(dur * SR), SR), src = off.createBufferSource();
+  src.buffer = audio; src.connect(off.destination); src.start();
+  const x = (await off.startRendering()).getChannelData(0);
+  const W = 800, H = 320, maxL = Math.ceil(SR / 70), n = Math.floor((x.length - W - maxL - 2) / H);
+  if (n < 50) throw new Error("corta");
+  const dbs = new Float32Array(n);
+  for (let k = 0; k < n; k++) { let e = 0; const s = k * H; for (let i = 0; i < W; i++) e += x[s + i] * x[s + i]; dbs[k] = 10 * Math.log10(e / W + 1e-12); }
+  const ord = [...dbs].sort((a, b) => a - b), puerta = Math.max(-55, ord[Math.floor(n * 0.95)] - 30);
+  const out = [], vals = new Float32Array(maxL + 2);
+  for (let k = 0; k < n; k++) {
+    if (k % 300 === 0) { $("estado").textContent = "El jurado escucha tu voz… " + Math.round(k / n * 100) + " %"; await pausa(); }
+    const fr = { db: dbs[k], f: 0, c: 0 }; out.push(fr);
+    if (dbs[k] < puerta) continue;
+    const r = tono(x, k * H, W, SR, vals); if (r) { fr.f = r.f; fr.c = r.c; }
+  }
+  return out;
+}
+
+// ---- Los 10 análisis del jurado (cada cuadro = 20 ms) ----
+function evaluar(fr, letra, oido) {
+  const m = fr.map(f => f.f ? 69 + 12 * Math.log2(f.f / 440) : null);
+  for (let i = 1; i < m.length - 1; i++) if (m[i] != null && m[i - 1] != null && m[i + 1] != null && Math.abs(m[i] - m[i - 1]) > 10 && Math.abs(m[i] - m[i + 1]) > 10) m[i] = null;
+  const voz = m.map((x, i) => x != null ? i : -1).filter(i => i >= 0);
+  if (voz.length < 40) return null;
+  const dueno = new Array(m.length).fill(-1), notas = []; let cur = null;
+  const cerrar = () => { if (cur && cur.v.length >= 6) { notas.push(cur); for (let i = cur.s; i <= cur.e; i++) dueno[i] = notas.length - 1; } cur = null; };
+  for (let i = 0; i < m.length; i++) {
+    const x = m[i]; if (x == null) { cerrar(); continue; }
+    if (cur && Math.abs(x - cur.ref) < 0.75) { cur.e = i; cur.v.push(x); cur.ref = mediana(cur.v.slice(-8)); } else { cerrar(); cur = { s: i, e: i, v: [x], ref: x }; }
+  }
+  cerrar();
+  if (notas.length < 3) return null;
+  const estable = n => n.v.slice(Math.floor(n.v.length * 0.25));
+  notas.forEach(n => n.m = mediana(estable(n)));
+  let ss = 0, cc = 0; notas.forEach(n => { const d = n.m - Math.round(n.m); ss += Math.sin(2 * Math.PI * d); cc += Math.cos(2 * Math.PI * d); });
+  const off = Math.atan2(ss, cc) / (2 * Math.PI), cents = x => ((x - off) - Math.round(x - off)) * 100;
+  const R = [];
+  const dev = media(notas.map(n => Math.abs(cents(n.m))));
+  R.push({ k: "Afinación", s: clamp(100 - (dev - 6) * 2.4), d: `Desvío medio de ${dev.toFixed(0)} cents respecto al semitono más cercano en ${notas.length} notas. Menos de 10 es nivel profesional.` });
+  const largas = notas.filter(n => n.v.length >= 15);
+  if (largas.length) { const s2 = media(largas.map(n => desv(suave(estable(n).map(x => x * 100), 4))));
+    R.push({ k: "Estabilidad en notas sostenidas", s: clamp(100 - (s2 - 4) * 3.5), d: `La nota se mueve en promedio ${s2.toFixed(0)} cents mientras la sostienes (${largas.length} notas largas).` }); }
+  else R.push({ k: "Estabilidad en notas sostenidas", s: null, d: "No hubo notas de más de 0,3 s para medirla." });
+  const vl = notas.filter(n => n.v.length >= 25);
+  if (vl.length) { let con = 0, tiemb = 0; const vel = [];
+    vl.forEach(n => { const st = estable(n).map(x => x * 100), sm = suave(st, 5), res = st.map((x, i) => x - sm[i]); let z = 0;
+      for (let i = 1; i < res.length; i++) if ((res[i] >= 0) !== (res[i - 1] >= 0)) z++;
+      const rate = z / 2 / (res.length * 0.02), ext = desv(res) * 2.83;
+      if (rate >= 4 && rate <= 8 && ext >= 25 && ext <= 160) { con++; vel.push(rate); } if (ext > 160) tiemb++; });
+    R.push({ k: "Vibrato y control en notas largas", s: clamp(50 + 50 * con / vl.length - 40 * tiemb / vl.length), d: `Vibrato natural en ${con} de ${vl.length} notas largas${vel.length ? ` (≈${media(vel).toFixed(1)} Hz; lo ideal es 5–7 Hz)` : ""}${tiemb ? `. ${tiemb} con oscilación demasiado amplia.` : "."}` }); }
+  else R.push({ k: "Vibrato y control en notas largas", s: null, d: "No hubo notas de más de 0,5 s para medirlo." });
+  const at = notas.filter(n => n.v.length >= 8).map(n => { let o = 0, j = n.s - 1; while (j >= 0 && m[j] != null && dueno[j] === -1) { o++; j--; } let k = 0; while (k < n.v.length / 2 && Math.abs(n.v[k] - n.m) * 100 > 25) k++; return (o + k) * 20; });
+  const atm = media(at);
+  R.push({ k: "Ataque de las notas", s: clamp(100 - (atm - 40) * 0.5), d: `Tardas en promedio ${atm.toFixed(0)} ms en llegar al centro de la nota. Más de 120 ms se oye como «arrastrar» hacia la nota.` });
+  const todas = voz.map(i => m[i]).sort((a, b) => a - b), lo = todas[Math.floor(todas.length * 0.05)], hi = todas[Math.floor(todas.length * 0.95)], rg = hi - lo;
+  R.push({ k: "Extensión y registro", s: clamp(40 + rg / 16 * 60), d: `Cantaste de ${nombreNota(lo)} a ${nombreNota(hi)} (${rg.toFixed(0)} semitonos con control). Depende también de la canción.` });
+  const fr2 = []; let ps = -1, pe = -1; for (const i of voz) { if (ps < 0) { ps = pe = i; } else if (i - pe <= 15) pe = i; else { fr2.push([ps, pe]); ps = pe = i; } } fr2.push([ps, pe]);
+  const frases = fr2.filter(p => p[1] - p[0] >= 10);
+  const al = media(frases.map(p => (p[1] - p[0]) * 0.02));
+  let caen = 0; frases.forEach(p => { const q = []; for (let i = p[0]; i <= p[1]; i++) if (m[i] != null) q.push(m[i]); if (q.length >= 20 && mediana(q.slice(-20, -10)) - mediana(q.slice(-8)) > 0.4) caen++; });
+  const pc = frases.length ? caen / frases.length : 0;
+  R.push({ k: "Respiración y sostén", s: clamp(35 + Math.min(al, 5) / 5 * 40 + 25 * (1 - pc)), d: `Frases de ${al.toFixed(1)} s en promedio; ${Math.round(pc * 100)} % terminan cayendo de tono (señal de quedarse sin aire).` });
+  const vdb = suave(voz.map(i => fr[i].db), 12).sort((a, b) => a - b), dr = vdb[Math.floor(vdb.length * 0.9)] - vdb[Math.floor(vdb.length * 0.1)];
+  R.push({ k: "Dinámica y expresión", s: clamp(dr < 6 ? 45 + dr * 9 : dr <= 16 ? 100 : 100 - (dr - 16) * 5), d: `Variación de volumen de ${dr.toFixed(0)} dB entre partes suaves y fuertes. Entre 6 y 16 dB suena expresivo sin ser irregular.` });
+  const cl = media(voz.map(i => fr[i].c));
+  R.push({ k: "Calidad del tono (timbre)", s: clamp(30 + (cl - 0.85) / 0.12 * 70), d: `Claridad armónica de ${Math.round(cl * 100)} %. Más alto = voz limpia y resonante; más bajo = aire o tensión en el sonido.` });
+  let tot = 0, son = 0; frases.forEach(p => { for (let i = p[0]; i <= p[1]; i++) { tot++; if (m[i] != null) son++; } }); const lr = tot ? son / tot : 0;
+  R.push({ k: "Legato y fluidez", s: clamp((lr - 0.6) / 0.35 * 100), d: `${Math.round(lr * 100)} % de cada frase tiene sonido continuo. Un legato profesional une las palabras sin cortes.` });
+  const L = norm(letra).slice(0, 800), Hh = norm(oido).slice(0, 800); let malas = [];
+  if (Hh.length >= 5 && L.length) {
+    const D = Array.from({ length: L.length + 1 }, () => new Uint16Array(Hh.length + 1));
+    for (let i = 1; i <= L.length; i++) for (let j = 1; j <= Hh.length; j++) D[i][j] = L[i - 1] === Hh[j - 1] ? D[i - 1][j - 1] + 1 : Math.max(D[i - 1][j], D[i][j - 1]);
+    const hit = new Set(); let a = -1, b = -1;
+    for (let i = L.length, j = Hh.length; i > 0 && j > 0;) { if (L[i - 1] === Hh[j - 1]) { hit.add(i - 1); if (b < 0) b = i - 1; a = i - 1; i--; j--; } else if (D[i - 1][j] >= D[i][j - 1]) i--; else j--; }
+    if (hit.size) { const span = b - a + 1; for (let k = a; k <= b; k++) if (!hit.has(k)) malas.push(L[k]); malas = [...new Set(malas)];
+      R.push({ k: "Dicción y pronunciación en inglés", s: clamp(hit.size / span * 100), d: `Se entendieron ${hit.size} de ${span} palabras de la parte que cantaste.${malas.length ? " Revisa: " + malas.slice(0, 8).join(", ") + "." : ""}` }); }
+    else R.push({ k: "Dicción y pronunciación en inglés", s: null, d: "No reconocí palabras de la letra. Revisa que la letra sea de esta canción." });
+  } else R.push({ k: "Dicción y pronunciación en inglés", s: null, d: letra.trim() ? "Canta con «Empezar a cantar» (Chrome o Edge) para medirla." : "Pega la letra para medirla." });
+  const val = R.filter(r => r.s != null), prom = Math.round(media(val.map(r => r.s)));
+  return { R, prom, n: val.length, m, lo, hi, dur: fr.length * 0.02, malas };
+}
+
+// ---- Audio guardado en IndexedDB (misma base que "Mi canto") ----
+const idb = () => new Promise((ok, no) => { const r = indexedDB.open("videoscurso", 1); r.onupgradeneeded = () => r.result.createObjectStore("audios"); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+async function audioPut(id, blob) { try { const db = await idb(); await new Promise((ok, no) => { const tx = db.transaction("audios", "readwrite"); tx.objectStore("audios").put(blob, id); tx.oncomplete = ok; tx.onerror = () => no(tx.error); }); return true; } catch { return false; } }
+async function audioGet(id) { try { const db = await idb(); return await new Promise((ok, no) => { const q = db.transaction("audios").objectStore("audios").get(id); q.onsuccess = () => ok(q.result || null); q.onerror = () => no(q.error); }); } catch { return null; } }
+
+// ---- Grabar con medidor en vivo ----
+const SRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+let cantando = false, stream = null, mr = null, trozos = [], rec = null, oido = "", ac = null, raf = 0, t0 = 0, tick = null, ultimo = null;
+function medidor(an, sr) {
+  const buf = new Float32Array(an.fftSize), vals = new Float32Array(Math.ceil(sr / 70) + 2), W = 1024; let k = 0;
+  const loop = () => {
+    raf = requestAnimationFrame(loop); if (k++ % 3) return;
+    an.getFloatTimeDomainData(buf);
+    let e = 0; for (let i = 0; i < W; i++) e += buf[i] * buf[i];
+    const db = 10 * Math.log10(e / W + 1e-12); $("vu").style.width = Math.max(0, Math.min(100, (db + 60) / 50 * 100)) + "%";
+    const r = db > -50 ? tono(buf, 0, W, sr, vals) : null;
+    if (!r) { $("cents").textContent = "…"; return; }
+    const mm = 69 + 12 * Math.log2(r.f / 440), c = Math.round((mm - Math.round(mm)) * 100);
+    $("nota").textContent = nombreNota(mm);
+    $("cents").textContent = Math.abs(c) <= 10 ? "¡Afinado! (" + (c > 0 ? "+" : "") + c + " cents)" : (c > 0 ? "Un poco alto: +" : "Un poco bajo: ") + c + " cents";
+    $("aguja").style.left = (50 + c) + "%";
+  };
+  loop();
+}
+async function empezar() {
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false } }); }
+  catch { $("vivo").textContent = "Necesito permiso para usar el micrófono."; return; }
+  trozos = []; oido = ""; $("vivo").textContent = "";
+  mr = new MediaRecorder(stream); mr.ondataavailable = e => { if (e.data.size) trozos.push(e.data); }; mr.start(1000);
+  const AC = window.AudioContext || window.webkitAudioContext; ac = new AC();
+  const an = ac.createAnalyser(); an.fftSize = ac.sampleRate > 50000 ? 4096 : 2048; ac.createMediaStreamSource(stream).connect(an); medidor(an, ac.sampleRate);
+  if (SRec) {
+    rec = new SRec(); rec.lang = "en-US"; rec.continuous = true; rec.interimResults = true;
+    rec.onresult = e => { let inter = ""; for (let i = e.resultIndex; i < e.results.length; i++) { const r = e.results[i]; if (r.isFinal) oido += " " + r[0].transcript; else inter += r[0].transcript; } $("vivo").textContent = "🎧 …" + (oido + " " + inter).slice(-200); };
+    rec.onend = () => { if (cantando) { try { rec.start(); } catch {} } };
+    try { rec.start(); } catch {}
+  } else $("vivo").textContent = "Tu navegador no reconoce voz: la dicción no se calificará (usa Chrome o Edge).";
+  cantando = true; t0 = Date.now(); yt("playVideo");
+  $("bCantar").textContent = "⏹ Terminar y calificar";
+  tick = setInterval(() => { const s = Math.floor((Date.now() - t0) / 1000); $("timer").textContent = "● " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }, 500);
+}
+async function terminar() {
+  cantando = false; clearInterval(tick); cancelAnimationFrame(raf); $("timer").textContent = ""; yt("pauseVideo");
+  $("bCantar").disabled = true;
+  const fin1 = new Promise(r => { if (!rec) return r(); rec.onend = r; setTimeout(r, 2500); }), fin2 = new Promise(r => { mr.onstop = r; });
+  try { rec && rec.stop(); } catch {} try { mr.stop(); } catch {}
+  await Promise.all([fin1, fin2]);
+  stream.getTracks().forEach(t => t.stop()); if (ac && ac.close) ac.close();
+  $("bCantar").textContent = "🎤 Empezar a cantar"; $("nota").textContent = "—"; $("cents").textContent = "Empieza a cantar para ver tu nota"; $("vu").style.width = "0";
+  await calificar(new Blob(trozos, { type: mr.mimeType || "audio/webm" }), oido);
+  $("bCantar").disabled = false;
+}
+$("bCantar").onclick = () => (cantando ? terminar() : empezar());
+$("archivo").onchange = async e => { const f = e.target.files[0]; if (f) await calificar(f, ""); e.target.value = ""; };
+
+async function calificar(blob, texto) {
+  $("estado").textContent = "Abriendo la grabación…";
+  let r;
+  try { r = evaluar(await rastrear(blob), $("letra").value, texto); }
+  catch (e) { $("estado").textContent = e && e.message === "corta" ? "La grabación es demasiado corta." : "No pude leer ese audio. Prueba con mp3, m4a o wav."; return; }
+  if (!r) { $("estado").textContent = "No encontré suficiente voz cantada. Acércate al micrófono y canta más fuerte."; return; }
+  const t = { id: Date.now(), videoId: v ? v.id : "", titulo: v ? v.titulo : "Grabación", fecha: new Date().toISOString(), prom: r.prom, R: r.R.map(x => ({ k: x.k, s: x.s })) };
+  t.aud = await audioPut("j" + t.id, blob);
+  const todas = rd(JKEY, []), previas = todas.filter(x => x.videoId === t.videoId);
+  todas.push(t); wr(JKEY, todas.slice(-40));
+  $("estado").textContent = "Listo: el jurado ya calificó tu toma.";
+  mostrar(r, t, previas[previas.length - 1], blob); pintarHist();
+}
+
+let ultimoR = null;
+function mostrar(r, t, prev, blob) {
+  ultimoR = { r, t, prev };
+  $("resultados").classList.remove("hide");
+  $("rtit").textContent = "Resultado del jurado · " + t.titulo;
+  $("prom").textContent = r.prom + "%";
+  $("arc").setAttribute("stroke-dasharray", (r.prom / 100 * 326.7).toFixed(1) + " 327"); $("arc").setAttribute("stroke", color(r.prom));
+  $("verd").textContent = r.prom >= 88 ? "Nivel profesional" : r.prom >= 75 ? "Muy buen nivel, detalles por pulir" : r.prom >= 60 ? "Buena base: hay que trabajar la técnica" : "En formación: enfócate en afinación y aire";
+  if (prev) { const d = r.prom - prev.prom; $("cmp").textContent = d >= 2 ? `✅ ¡Mejoraste ${d} puntos frente a tu toma anterior (${prev.prom}%)!` : d <= -2 ? `⚠️ Bajaste ${-d} puntos frente a tu toma anterior (${prev.prom}%).` : `➖ Igual que tu toma anterior (${prev.prom}%).`; }
+  else $("cmp").textContent = "Primera toma con esta canción. Vuelve a cantarla para ver si mejoras.";
+  const ant = prev ? Object.fromEntries(prev.R.map(x => [x.k, x.s])) : {};
+  $("filas").innerHTML = r.R.map(x => { const p = ant[x.k], dd = x.s != null && p != null ? x.s - p : null;
+    return `<div class="mrow"><h3>${esc(x.k)}</h3><span class="sc">${x.s == null ? "—" : x.s + " %"}${dd ? ` <small style="color:${dd > 0 ? "var(--ok)" : "var(--bad)"}">${dd > 0 ? "▲" : "▼"}${Math.abs(dd)}</small>` : ""}</span><div class="mt"><i style="width:${x.s || 0}%;background:${x.s == null ? "transparent" : color(x.s)}"></i></div><div class="d">${esc(x.d)}</div></div>`; }).join("");
+  $("nota-pie").textContent = `Promedio de ${r.n} de 10 análisis · ${r.dur.toFixed(0)} s analizados. Son medidas automáticas y orientativas; sin la melodía original, la afinación mide qué tan centrada está cada nota en su semitono.`;
+  if (blob) { const a = $("oir"); a.src = URL.createObjectURL(blob); a.classList.remove("hide"); }
+  $("copiado").textContent = "";
+  dibujar(); $("resultados").scrollIntoView({ behavior: "smooth" });
+}
+
+const cv = $("cv");
+function dibujar() {
+  if (!ultimoR) return; const r = ultimoR.r, W = cv.clientWidth, H = cv.clientHeight, dpr = window.devicePixelRatio || 1;
+  cv.width = W * dpr; cv.height = H * dpr; const g = cv.getContext("2d"); g.scale(dpr, dpr);
+  const tinta = getComputedStyle(document.body).color, lo = Math.floor(r.lo) - 2, hi = Math.ceil(r.hi) + 2, n = r.m.length, pl = W < 520 ? 38 : 48, pb = 22;
+  const X = i => pl + (W - pl - 8) * i / n, Y = q => 8 + (H - 8 - pb) * (1 - (q - lo) / (hi - lo));
+  g.font = "12px 'Segoe UI',system-ui,sans-serif"; g.textBaseline = "middle";
+  const paso = hi - lo > 24 ? 2 : 1;
+  for (let s = lo; s <= hi; s++) { g.strokeStyle = tinta; g.globalAlpha = s % 12 === 0 ? 0.35 : 0.1; g.beginPath(); g.moveTo(pl, Y(s)); g.lineTo(W - 8, Y(s)); g.stroke();
+    if ((s - lo) % paso === 0 && !NOMBRES[((s % 12) + 12) % 12].includes("#")) { g.globalAlpha = 0.6; g.fillStyle = tinta; g.fillText(nombreNota(s), 2, Y(s)); } }
+  g.globalAlpha = 0.6; g.fillStyle = tinta; g.textBaseline = "top";
+  const ts = r.dur > 120 ? 30 : r.dur > 40 ? 10 : 5;
+  for (let t = 0; t < r.dur; t += ts) { if (W < 520 && t % (ts * 2)) continue; g.fillText(t + " s", X(t / 0.02), H - pb + 6); }
+  g.globalAlpha = 1; g.fillStyle = "#845ef7";
+  r.m.forEach((q, i) => { if (q != null) g.fillRect(X(i), Y(q) - 1.5, Math.max(1.5, (W - pl) / n), 3); });
+}
+const obs = new ResizeObserver(dibujar); obs.observe(cv);
+
+$("copiar").onclick = async () => {
+  if (!ultimoR) return; const { r, t } = ultimoR;
+  const txt = `Resultado del jurado – ${t.titulo} (${fecha(t.fecha)})\nPromedio: ${r.prom}%\n` + r.R.map(x => `- ${x.k}: ${x.s == null ? "sin medir" : x.s + "%"} — ${x.d}`).join("\n") + `\n\nProfesor: analiza estos resultados de mi canto, dime qué hice bien, las dos cosas más importantes a corregir, tres ejercicios para la próxima toma y cómo pronunciar las palabras que no se entendieron.`;
+  try { await navigator.clipboard.writeText(txt); $("copiado").textContent = "Copiado. Pégalo en tu proyecto de Claude o en «Hablar con el profesor»."; }
+  catch { $("copiado").textContent = "No pude copiar automáticamente."; }
+};
+
+let sonando = null;
+function pintarHist() {
+  const l = rd(JKEY, []).filter(x => !v || x.videoId === v.id);
+  if (!l.length) { $("hist").innerHTML = `<div class="empty">Aún no tienes tomas calificadas${v ? " con esta canción" : ""}.</div>`; return; }
+  const bars = l.slice(-10).map(s => `<div class="bar" style="height:${Math.max(s.prom, 4)}%" title="${esc(fecha(s.fecha))}"><span>${s.prom}</span></div>`).join("");
+  const rows = l.slice().reverse().map((s, i, a) => { const p = a[i + 1], d = p ? s.prom - p.prom : null;
+    const dt = d === null ? "" : d > 0 ? `<span style="color:var(--ok)">▲ ${d}</span>` : d < 0 ? `<span style="color:var(--bad)">▼ ${-d}</span>` : "=";
+    return `<div class="hrow"><div class="t"><b>${s.prom}% ${dt}</b><span>${esc(fecha(s.fecha))}</span></div>${s.aud ? `<button class="go sec" data-aud="${s.id}">▶ Escuchar</button>` : ""}</div>`; }).join("");
+  $("hist").innerHTML = `<div class="bars" aria-label="Evolución de tus tomas">${bars}</div>${rows}`;
+}
+$("hist").addEventListener("click", async e => {
+  const b = e.target.closest("[data-aud]"); if (!b) return;
+  if (sonando) { sonando.a.pause(); sonando.b.textContent = "▶ Escuchar"; const mismo = sonando.b === b; sonando = null; if (mismo) return; }
+  const blob = await audioGet("j" + b.dataset.aud); if (!blob) { b.textContent = "Sin audio"; return; }
+  const a = new Audio(URL.createObjectURL(blob)); sonando = { a, b }; b.textContent = "⏹ Detener";
+  a.onended = () => { if (sonando && sonando.a === a) { b.textContent = "▶ Escuchar"; sonando = null; } };
+  a.play().catch(() => {});
+});
+pintarHist();
+}
+</script>
+</body>
+</html>
